@@ -1,0 +1,808 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Geometric Pattern Generator</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #111;
+      color: #fff;
+      font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 32px 20px 48px;
+      gap: 20px;
+    }
+    header { text-align: center; }
+    h1 {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+    }
+    .sub {
+      font-size: 11px;
+      opacity: 0.35;
+      margin-top: 5px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+    .controls {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+    }
+    select {
+      padding: 9px 36px 9px 14px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      background: #222;
+      color: #fff;
+      border: 2px solid #444;
+      cursor: pointer;
+      appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23888'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 12px center;
+    }
+    select:focus { outline: none; border-color: #fff; }
+    button {
+      padding: 9px 22px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      cursor: pointer;
+      border: 2px solid rgba(255,255,255,0.5);
+      background: transparent;
+      color: #fff;
+      transition: background 0.1s, color 0.1s, border-color 0.1s;
+    }
+    button:hover { background: rgba(255,255,255,0.12); border-color: #fff; }
+    button.primary { background: #fff; color: #111; border-color: #fff; }
+    button.primary:hover { background: #ddd; }
+    button:active { opacity: 0.7; }
+
+    .canvas-wrap {
+      position: relative;
+      background: #000;
+    }
+    #canvas {
+      display: block;
+      max-width: min(calc(100vw - 40px), 1200px);
+      max-height: 80vh;
+    }
+    .stats {
+      font-size: 11px;
+      opacity: 0.28;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>Pattern Generator</h1>
+  <div class="sub">Geometric · 2-Color · Random</div>
+</header>
+
+<div class="controls">
+  <select id="modeSelect">
+    <option value="grid">Grid  (8×5)</option>
+    <option value="single">Single pattern</option>
+    <option value="poster">Poster</option>
+  </select>
+  <select id="patSelect">
+    <option value="random">All patterns</option>
+    <option value="pHStripes">Horizontal stripes</option>
+    <option value="pVStripes">Vertical stripes</option>
+    <option value="pDStripes">Diagonal stripes</option>
+    <option value="pCheckerboard">Checkerboard</option>
+    <option value="pDots">Dots</option>
+    <option value="pCircleGrid">Circle grid</option>
+    <option value="pOvals">Ovals</option>
+    <option value="pTriangles">Triangles</option>
+    <option value="pQCircles">Quarter circles</option>
+    <option value="pWindmill">Windmill</option>
+    <option value="pHalfCircles">Half circles</option>
+    <option value="pArchComb">Arch comb</option>
+    <option value="pScallop">Scallop</option>
+    <option value="pDiamonds">Diamonds</option>
+    <option value="p4Star">4-pointed stars</option>
+    <option value="pStarburst">Starburst</option>
+    <option value="pHexagons">Hexagons</option>
+    <option value="pFlower">Flower</option>
+    <option value="pWaves">Waves</option>
+    <option value="pZigzag">Zigzag</option>
+    <option value="pGridLines">Grid lines</option>
+    <option value="pIsoTriangles">Isometric triangles</option>
+    <option value="pArrowTri">Arrow triangles</option>
+    <option value="pPinwheel">Pinwheel</option>
+    <option value="pCross">Cross grid</option>
+  </select>
+  <button class="primary" onclick="generate()">Generate ↻</button>
+  <button onclick="download()">Save PNG ↓</button>
+  <button onclick="saveSVG()">Save SVG ↓</button>
+</div>
+
+<div class="canvas-wrap">
+  <canvas id="canvas"></canvas>
+</div>
+
+<div class="stats" id="stats"></div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+// ── Seeded random (xorshift32) ────────────────────────────────────────────────
+let _rng = 1;
+function srand(s) { _rng = (s >>> 0) || 1; }
+function rng() {
+  _rng ^= _rng << 13; _rng ^= _rng >> 17; _rng ^= _rng << 5;
+  return (_rng >>> 0) / 0x100000000;
+}
+let _seed = 1;
+function newSeed() { _seed = ((Date.now() & 0xffff) * 0x10000 + (Math.random() * 0xffff | 0)) >>> 0 || 1; }
+
+// ── Color palette ─────────────────────────────────────────────────────────────
+const COLOR_PAIRS = [
+  ['#F2EDE4','#D93527'], ['#F2EDE4','#1A46CC'], ['#F2EDE4','#1C1008'],
+  ['#F2EDE4','#FF6B2B'], ['#F2EDE4','#00A876'],
+  ['#D93527','#F2EDE4'], ['#D93527','#1A46CC'], ['#D93527','#1C1008'],
+  ['#D93527','#00A876'],
+  ['#1A46CC','#F2EDE4'], ['#1A46CC','#00A876'], ['#1A46CC','#FFD100'],
+  ['#1A46CC','#F472B6'], ['#1A46CC','#FF6B2B'],
+  ['#00A876','#F2EDE4'], ['#00A876','#D93527'], ['#00A876','#1C1008'],
+  ['#1C1008','#F2EDE4'], ['#1C1008','#00A876'], ['#1C1008','#F472B6'],
+  ['#F472B6','#1A46CC'], ['#F472B6','#1C1008'], ['#F472B6','#00A876'],
+  ['#FFD100','#D93527'], ['#FFD100','#1C1008'], ['#FFD100','#1A46CC'],
+  ['#FF6B2B','#1A46CC'], ['#FF6B2B','#1C1008'],
+  ['#D9C4E8','#1C1008'], ['#D9C4E8','#D93527'],
+];
+
+function randPair() { return COLOR_PAIRS[ri(0, COLOR_PAIRS.length - 1)]; }
+function ri(a, b) { return Math.floor(rng() * (b - a + 1)) + a; }
+function clip(ctx, x, y, w, h, fn) {
+  ctx.save(); ctx.beginPath(); ctx.rect(x,y,w,h); ctx.clip(); fn(); ctx.restore();
+}
+
+// ── SVGCtx: canvas-compatible context that emits SVG markup ───────────────────
+function f(n) { return Math.round(n * 100) / 100; } // SVG number formatter
+
+class SVGCtx {
+  constructor(w, h) {
+    this.w = w; this.h = h;
+    this._fill = '#000'; this._stroke = 'none'; this._lw = 1;
+    this._pd = ''; this._ip = false; this._lastRect = null;
+    this._clips = []; this._states = []; this._cc = 0;
+    this._defs = []; this._els = [];
+  }
+  set fillStyle(v)   { this._fill   = v; }
+  get fillStyle()    { return this._fill; }
+  set strokeStyle(v) { this._stroke = v; }
+  get strokeStyle()  { return this._stroke; }
+  set lineWidth(v)   { this._lw = v; }
+  get lineWidth()    { return this._lw; }
+
+  // Elements inside a <g clip-path> don't need individual clip-path attributes
+  _ca() {
+    for (let i = this._clips.length - 1; i >= 0; i--) {
+      if (this._clips[i] === 'g') return '';
+    }
+    return '';
+  }
+  fillRect(x, y, w, h) {
+    this._els.push(`<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" fill="${this._fill}"${this._ca()}/>`);
+  }
+  beginPath() { this._pd = ''; this._ip = false; this._lastRect = null; }
+  closePath() { this._pd += 'Z'; }
+  moveTo(x, y) { this._pd += `M${f(x)},${f(y)}`; this._ip = true; }
+  lineTo(x, y) { this._pd += `L${f(x)},${f(y)}`; }
+  rect(x, y, w, h) {
+    this._pd += `M${f(x)},${f(y)}h${f(w)}v${f(h)}h${f(-w)}Z`;
+    this._ip = true;
+    this._lastRect = { x, y, w, h }; // remember in case clip() follows
+  }
+  arc(cx, cy, rad, a0, a1, ccw) {
+    let da = a1 - a0;
+    if (!ccw && da < 0) da += Math.PI * 2;
+    if ( ccw && da > 0) da -= Math.PI * 2;
+    const sx = cx + rad * Math.cos(a0), sy = cy + rad * Math.sin(a0);
+    const ex = cx + rad * Math.cos(a1), ey = cy + rad * Math.sin(a1);
+    this._pd += this._ip ? `L${f(sx)},${f(sy)}` : `M${f(sx)},${f(sy)}`;
+    this._ip = true;
+    if (Math.abs(Math.abs(da) - Math.PI * 2) < 0.0001) {
+      const mx = cx + rad * Math.cos(a0 + Math.PI), my = cy + rad * Math.sin(a0 + Math.PI);
+      this._pd += `A${f(rad)},${f(rad)},0,0,${ccw?0:1},${f(mx)},${f(my)}`;
+      this._pd += `A${f(rad)},${f(rad)},0,0,${ccw?0:1},${f(ex)},${f(ey)}`;
+    } else {
+      const large = Math.abs(da) > Math.PI ? 1 : 0;
+      this._pd += `A${f(rad)},${f(rad)},0,${large},${ccw?0:1},${f(ex)},${f(ey)}`;
+    }
+  }
+  ellipse(cx, cy, rx, ry, _rot, a0, a1) {
+    const da = Math.abs(a1 - a0);
+    const sx = cx + rx * Math.cos(a0), sy = cy + ry * Math.sin(a0);
+    const ex = cx + rx * Math.cos(a1), ey = cy + ry * Math.sin(a1);
+    this._pd += this._ip ? `L${f(sx)},${f(sy)}` : `M${f(sx)},${f(sy)}`;
+    this._ip = true;
+    if (da >= Math.PI * 2 - 0.001) {
+      const mx = cx - rx, my = cy;
+      this._pd += `A${f(rx)},${f(ry)},0,0,1,${f(mx)},${f(my)}`;
+      this._pd += `A${f(rx)},${f(ry)},0,0,1,${f(ex)},${f(ey)}`;
+    } else {
+      this._pd += `A${f(rx)},${f(ry)},0,${da>Math.PI?1:0},1,${f(ex)},${f(ey)}`;
+    }
+  }
+  fill() {
+    if (this._pd) this._els.push(`<path d="${this._pd}" fill="${this._fill}"${this._ca()}/>`);
+    this._pd = ''; this._ip = false;
+  }
+  stroke() {
+    if (this._pd) this._els.push(`<path d="${this._pd}" fill="none" stroke="${this._stroke}" stroke-width="${f(this._lw)}"${this._ca()}/>`);
+    this._pd = ''; this._ip = false;
+  }
+  clip() {
+    const id = ++this._cc;
+    if (this._lastRect) {
+      // Rectangular clip → <rect> in clipPath is cleaner than <path>
+      const { x, y, w, h } = this._lastRect;
+      this._defs.push(`<clipPath id="c${id}"><rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}"/></clipPath>`);
+    } else {
+      this._defs.push(`<clipPath id="c${id}"><path d="${this._pd}"/></clipPath>`);
+    }
+    // Wrap clipped shapes in a single <g> — in Illustrator this becomes one
+    // Clipping Group whose contents are plain paths, easy to select and recolor
+    this._els.push(`<g clip-path="url(#c${id})">`);
+    this._clips.push('g');
+    this._pd = ''; this._ip = false; this._lastRect = null;
+  }
+  save() {
+    this._states.push({ fill:this._fill, stroke:this._stroke, lw:this._lw, clips:[...this._clips] });
+  }
+  restore() {
+    const s = this._states.pop();
+    if (!s) return;
+    // Close <g> elements opened since the matching save()
+    for (let i = s.clips.length; i < this._clips.length; i++) {
+      if (this._clips[i] === 'g') this._els.push('</g>');
+    }
+    this._fill = s.fill; this._stroke = s.stroke; this._lw = s.lw; this._clips = s.clips;
+  }
+  toSVG() {
+    const defs = this._defs.length ? `<defs>${this._defs.join('')}</defs>\n` : '';
+    return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${this.w}" height="${this.h}" viewBox="0 0 ${this.w} ${this.h}">\n${defs}${this._els.join('\n')}\n</svg>`;
+  }
+}
+
+// ── Pattern library ───────────────────────────────────────────────────────────
+// Each: fn(ctx, x, y, w, h, bg, fg)
+
+function pHStripes(ctx,x,y,w,h,bg,fg) {
+  ctx.fillStyle=bg; ctx.fillRect(x,y,w,h);
+  const n=ri(5,14); const s=h/n;
+  ctx.fillStyle=fg;
+  for(let i=0;i<n;i+=2) ctx.fillRect(x,y+i*s,w,s);
+}
+
+function pVStripes(ctx,x,y,w,h,bg,fg) {
+  ctx.fillStyle=bg; ctx.fillRect(x,y,w,h);
+  const n=ri(5,14); const s=w/n;
+  ctx.fillStyle=fg;
+  for(let i=0;i<n;i+=2) ctx.fillRect(x+i*s,y,s,h);
+}
+
+function pDStripes(ctx,x,y,w,h,bg,fg) {
+  ctx.fillStyle=bg; ctx.fillRect(x,y,w,h);
+  clip(ctx,x,y,w,h,()=>{
+    const s=Math.min(w,h)/ri(5,12);
+    ctx.fillStyle=fg;
+    for(let i=-h;i<w+h;i+=s*2){
+      ctx.beginPath();
+      ctx.moveTo(x+i,y); ctx.lineTo(x+i+s,y);
+      ctx.lineTo(x+i+s+h,y+h); ctx.lineTo(x+i+h,y+h);
+      ctx.closePath(); ctx.fill();
+    }
+  });
+}
+
+function pCheckerboard(ctx,x,y,w,h,bg,fg) {
+  const cols=ri(4,10), rows=Math.max(1,Math.round(cols*h/w));
+  const cw=w/cols, ch=h/rows;
+  for(let r=0;r<rows;r++)
+    for(let c=0;c<cols;c++){
+      ctx.fillStyle=(r+c)%2===0?bg:fg;
+      ctx.fillRect(x+c*cw,y+r*ch,cw,ch);
+    }
+}
+
+function pDots(ctx,x,y,w,h,bg,fg) {
+  ctx.fillStyle=bg; ctx.fillRect(x,y,w,h);
+  const cols=ri(4,10), rows=Math.max(1,Math.round(cols*h/w));
+  const cw=w/cols, ch=h/rows;
+  ctx.fillStyle=fg;
+  for(let r=0;r<rows;r++)
+    for(let c=0;c<cols;c++){
+      ctx.beginPath();
+      ctx.arc(x+c*cw+cw/2, y+r*ch+ch/2, Math.min(cw,ch)*0.28, 0, Math.PI*2);
+      ctx.fill();
+    }
+}
+
+function pCircleGrid(ctx,x,y,w,h,bg,fg) {
+  ctx.fillStyle=bg; ctx.fillRect(x,y,w,h);
+  const cols=ri(3,7), rows=Math.max(1,Math.round(cols*h/w));
+  const cw=w/cols, ch=h/rows;
+  ctx.fillStyle=fg;
+  for(let r=0;r<rows;r++)
+    for(let c=0;c<cols;c++){
+      ctx.beginPath();
+      ctx.arc(x+c*cw+cw/2, y+r*ch+ch/2, Math.min(cw,ch)*0.46, 0, Math.PI*2);
+      ctx.fill();
+    }
+}
+
+function pOvals(ctx,x,y,w,h,bg,fg) {
+  ctx.fillStyle=bg; ctx.fillRect(x,y,w,h);
+  const cols=ri(2,4), rows=ri(3,8);
+  const cw=w/cols, ch=h/rows;
+  ctx.fillStyle=fg;
+  for(let r=0;r<rows;r++)
+    for(let c=0;c<cols;c++){
+      ctx.beginPath();
+      ctx.ellipse(x+c*cw+cw/2, y+r*ch+ch/2, cw*0.38, ch*0.44, 0, 0, Math.PI*2);
+      ctx.fill();
+    }
+}
+
+function pTriangles(ctx,x,y,w,h,bg,fg) {
+  ctx.fillStyle=bg; ctx.fillRect(x,y,w,h);
+  const cols=ri(4,10), rows=Math.max(1,Math.round(cols*h/w));
+  const cw=w/cols, ch=h/rows;
+  ctx.fillStyle=fg;
+  for(let r=0;r<rows;r++)
+    for(let c=0;c<cols;c++){
+      const tx=x+c*cw, ty=y+r*ch;
+      ctx.beginPath();
+      if((r+c)%2===0){
+        ctx.moveTo(tx,ty); ctx.lineTo(tx+cw,ty); ctx.lineTo(tx,ty+ch);
+      } else {
+        ctx.moveTo(tx+cw,ty); ctx.lineTo(tx+cw,ty+ch); ctx.lineTo(tx,ty+ch);
+      }
+      ctx.closePath(); ctx.fill();
+    }
+}
+
+function pQCircles(ctx,x,y,w,h,bg,fg) {
+  ctx.fillStyle=bg; ctx.fillRect(x,y,w,h);
+  const cols=ri(3,8), rows=Math.max(1,Math.round(cols*h/w));
+  const cw=w/cols, ch=h/rows;
+  ctx.fillStyle=fg;
+  for(let r=0;r<rows;r++)
+    for(let c=0;c<cols;c++){
+      const tx=x+c*cw, ty=y+r*ch;
+      const rad=Math.min(cw,ch)*0.56;
+      clip(ctx,tx,ty,cw,ch,()=>{
+        ctx.beginPath(); ctx.moveTo(tx,ty); ctx.arc(tx,ty,rad,0,Math.PI/2); ctx.closePath(); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(tx+cw,ty+ch); ctx.arc(tx+cw,ty+ch,rad,Math.PI,Math.PI*3/2); ctx.closePath(); ctx.fill();
+      });
+    }
+}
+
+function pWindmill(ctx,x,y,w,h,bg,fg) {
+  const cols=ri(3,8), rows=Math.max(1,Math.round(cols*h/w));
+  const cw=w/cols, ch=h/rows;
+  for(let r=0;r<rows;r++)
+    for(let c=0;c<cols;c++){
+      const tx=x+c*cw, ty=y+r*ch;
+      ctx.fillStyle=bg; ctx.fillRect(tx,ty,cw,ch);
+      ctx.fillStyle=fg;
+      clip(ctx,tx,ty,cw,ch,()=>{
+        const rad=Math.min(cw,ch)*1.02;
+        const v=(r*cols+c)%4;
+        ctx.beginPath();
+        if(v===0){ ctx.moveTo(tx,ty); ctx.arc(tx,ty,rad,0,Math.PI/2); }
+        else if(v===1){ ctx.moveTo(tx+cw,ty); ctx.arc(tx+cw,ty,rad,Math.PI/2,Math.PI); }
+        else if(v===2){ ctx.moveTo(tx+cw,ty+ch); ctx.arc(tx+cw,ty+ch,rad,Math.PI,Math.PI*3/2); }
+        else{ ctx.moveTo(tx,ty+ch); ctx.arc(tx,ty+ch,rad,Math.PI*3/2,Math.PI*2); }
+        ctx.closePath(); ctx.fill();
+      });
+    }
+}
+
+function pHalfCircles(ctx,x,y,w,h,bg,fg) {
+  ctx.fillStyle=bg; ctx.fillRect(x,y,w,h);
+  const cols=ri(3,8), rows=Math.max(1,Math.round(cols*h/w));
+  const cw=w/cols, ch=h/rows;
+  ctx.fillStyle=fg;
+  for(let r=0;r<rows;r++)
+    for(let c=0;c<cols;c++){
+      const cx=x+c*cw+cw/2, cy=y+r*ch+ch/2;
+      const rad=Math.min(cw,ch)*0.48;
+      ctx.beginPath();
+      if((r+c)%2===0){
+        ctx.arc(cx,cy,rad,Math.PI,0); ctx.closePath();
+      } else {
+        ctx.arc(cx,cy,rad,0,Math.PI); ctx.closePath();
+      }
+      ctx.fill();
+    }
+}
+
+function pArchComb(ctx,x,y,w,h,bg,fg) {
+  ctx.fillStyle=fg; ctx.fillRect(x,y,w,h);
+  const cols=ri(3,9);
+  const aw=w/cols, ah=aw*0.72;
+  const rows=Math.ceil(h/ah)+2;
+  ctx.fillStyle=bg;
+  clip(ctx,x,y,w,h,()=>{
+    for(let r=-1;r<rows;r++)
+      for(let c=0;c<cols;c++){
+        const ax=x+c*aw, ay=y+r*ah;
+        ctx.beginPath();
+        ctx.arc(ax+aw/2, ay+ah*0.55, aw*0.43, Math.PI, 0);
+        ctx.lineTo(ax+aw, ay+ah); ctx.lineTo(ax, ay+ah);
+        ctx.closePath(); ctx.fill();
+      }
+  });
+}
+
+function pScallop(ctx,x,y,w,h,bg,fg) {
+  ctx.fillStyle=fg; ctx.fillRect(x,y,w,h);
+  const cols=ri(3,9);
+  const sw=w/cols, sh=sw*0.62;
+  const rows=Math.ceil(h/(sh*0.72))+2;
+  ctx.fillStyle=bg;
+  clip(ctx,x,y,w,h,()=>{
+    for(let r=-1;r<rows;r++){
+      const off=(r%2===0)?0:sw*0.5;
+      for(let c=-1;c<cols+1;c++){
+        const sx=x+c*sw+off, sy=y+r*sh*0.72;
+        ctx.beginPath();
+        ctx.arc(sx+sw/2, sy+sh, sw*0.5, Math.PI, 0);
+        ctx.closePath(); ctx.fill();
+      }
+    }
+  });
+}
+
+function pDiamonds(ctx,x,y,w,h,bg,fg) {
+  ctx.fillStyle=bg; ctx.fillRect(x,y,w,h);
+  const cols=ri(3,8), rows=Math.max(1,Math.round(cols*h/w));
+  const dw=w/cols, dh=h/rows;
+  ctx.fillStyle=fg;
+  for(let r=0;r<rows;r++)
+    for(let c=0;c<cols;c++){
+      if((r+c)%2!==0) continue;
+      const cx=x+c*dw+dw/2, cy=y+r*dh+dh/2;
+      ctx.beginPath();
+      ctx.moveTo(cx,cy-dh/2); ctx.lineTo(cx+dw/2,cy);
+      ctx.lineTo(cx,cy+dh/2); ctx.lineTo(cx-dw/2,cy);
+      ctx.closePath(); ctx.fill();
+    }
+}
+
+function p4Star(ctx,x,y,w,h,bg,fg) {
+  ctx.fillStyle=bg; ctx.fillRect(x,y,w,h);
+  const cols=ri(3,7), rows=Math.max(1,Math.round(cols*h/w));
+  const cw=w/cols, ch=h/rows;
+  ctx.fillStyle=fg;
+  for(let r=0;r<rows;r++)
+    for(let c=0;c<cols;c++){
+      const cx=x+c*cw+cw/2, cy=y+r*ch+ch/2;
+      const outer=Math.min(cw,ch)*0.47, inner=outer*0.38;
+      star(ctx,cx,cy,outer,inner,4); ctx.fill();
+    }
+}
+
+function pStarburst(ctx,x,y,w,h,bg,fg) {
+  ctx.fillStyle=bg; ctx.fillRect(x,y,w,h);
+  const cols=ri(2,4), rows=Math.max(1,Math.round(cols*h/w));
+  const cw=w/cols, ch=h/rows;
+  ctx.fillStyle=fg;
+  for(let r=0;r<rows;r++)
+    for(let c=0;c<cols;c++){
+      const cx=x+c*cw+cw/2, cy=y+r*ch+ch/2;
+      const outer=Math.min(cw,ch)*0.46, inner=outer*0.28;
+      const pts=ri(8,16);
+      star(ctx,cx,cy,outer,inner,pts); ctx.fill();
+    }
+}
+
+function star(ctx,cx,cy,outer,inner,pts){
+  ctx.beginPath();
+  for(let i=0;i<pts*2;i++){
+    const ang=(Math.PI/pts)*i-Math.PI/2;
+    const r=i%2===0?outer:inner;
+    const px=cx+r*Math.cos(ang), py=cy+r*Math.sin(ang);
+    i===0?ctx.moveTo(px,py):ctx.lineTo(px,py);
+  }
+  ctx.closePath();
+}
+
+function pHexagons(ctx,x,y,w,h,bg,fg) {
+  ctx.fillStyle=bg; ctx.fillRect(x,y,w,h);
+  clip(ctx,x,y,w,h,()=>{
+    const size=Math.min(w,h)/(ri(2,5)*2+1);
+    const hw=size*2, hh=Math.sqrt(3)*size;
+    ctx.fillStyle=fg;
+    for(let r=-1;r<h/hh+2;r++)
+      for(let c=-1;c<w/(hw*0.75)+2;c++){
+        const hx=x+c*hw*0.75, hy=y+r*hh+(c%2===0?0:hh/2);
+        hexPath(ctx,hx,hy,size); ctx.fill();
+      }
+  });
+}
+
+function hexPath(ctx,cx,cy,size){
+  ctx.beginPath();
+  for(let i=0;i<6;i++){
+    const a=(Math.PI/3)*i-Math.PI/6;
+    const px=cx+size*Math.cos(a), py=cy+size*Math.sin(a);
+    i===0?ctx.moveTo(px,py):ctx.lineTo(px,py);
+  }
+  ctx.closePath();
+}
+
+function pFlower(ctx,x,y,w,h,bg,fg) {
+  ctx.fillStyle=bg; ctx.fillRect(x,y,w,h);
+  const cols=ri(2,6), rows=Math.max(1,Math.round(cols*h/w));
+  const cw=w/cols, ch=h/rows;
+  ctx.fillStyle=fg;
+  for(let r=0;r<rows;r++)
+    for(let c=0;c<cols;c++){
+      const cx=x+c*cw+cw/2, cy=y+r*ch+ch/2;
+      const r2=Math.min(cw,ch)*0.44;
+      for(let p=0;p<4;p++){
+        const ang=(Math.PI/2)*p;
+        ctx.beginPath();
+        ctx.arc(cx+r2*0.5*Math.cos(ang), cy+r2*0.5*Math.sin(ang), r2*0.52, 0, Math.PI*2);
+        ctx.fill();
+      }
+    }
+}
+
+function pWaves(ctx,x,y,w,h,bg,fg) {
+  ctx.fillStyle=bg; ctx.fillRect(x,y,w,h);
+  clip(ctx,x,y,w,h,()=>{
+    const n=ri(3,9), wh=h/n;
+    ctx.fillStyle=fg;
+    for(let i=0;i<n;i+=2){
+      const wy=y+i*wh;
+      ctx.beginPath();
+      ctx.moveTo(x,wy);
+      const steps=40;
+      for(let s=0;s<=steps;s++){
+        const px=x+s*(w/steps);
+        const wave=Math.sin((s/steps)*Math.PI*4)*wh*0.22;
+        ctx.lineTo(px, wy+wh*0.5+wave);
+      }
+      ctx.lineTo(x+w, wy+wh); ctx.lineTo(x, wy+wh);
+      ctx.closePath(); ctx.fill();
+    }
+  });
+}
+
+function pZigzag(ctx,x,y,w,h,bg,fg) {
+  ctx.fillStyle=bg; ctx.fillRect(x,y,w,h);
+  clip(ctx,x,y,w,h,()=>{
+    const rows=ri(4,12), rh=h/rows;
+    const zw=w/ri(4,10);
+    ctx.fillStyle=fg;
+    for(let r=0;r<rows;r+=2){
+      const ry=y+r*rh;
+      ctx.beginPath();
+      ctx.moveTo(x,ry);
+      let up=true;
+      for(let zx=0;zx<=w+zw;zx+=zw){
+        ctx.lineTo(x+zx, up?ry+rh*0.5:ry);
+        up=!up;
+      }
+      ctx.lineTo(x+w,ry+rh); ctx.lineTo(x,ry+rh);
+      ctx.closePath(); ctx.fill();
+    }
+  });
+}
+
+function pGridLines(ctx,x,y,w,h,bg,fg) {
+  ctx.fillStyle=bg; ctx.fillRect(x,y,w,h);
+  const cols=ri(6,18), rows=Math.max(1,Math.round(cols*h/w));
+  const cw=w/cols, ch=h/rows;
+  ctx.strokeStyle=fg; ctx.lineWidth=cw*0.12;
+  for(let c=0;c<=cols;c++){
+    ctx.beginPath(); ctx.moveTo(x+c*cw,y); ctx.lineTo(x+c*cw,y+h); ctx.stroke();
+  }
+  for(let r=0;r<=rows;r++){
+    ctx.beginPath(); ctx.moveTo(x,y+r*ch); ctx.lineTo(x+w,y+r*ch); ctx.stroke();
+  }
+}
+
+function pIsoTriangles(ctx,x,y,w,h,bg,fg) {
+  ctx.fillStyle=bg; ctx.fillRect(x,y,w,h);
+  clip(ctx,x,y,w,h,()=>{
+    const size=Math.min(w,h)/ri(3,8);
+    const th=size*Math.sqrt(3)/2;
+    ctx.fillStyle=fg;
+    const cols=Math.ceil(w/size)+3, rows=Math.ceil(h/th)+2;
+    for(let r=-1;r<rows;r++){
+      for(let c=-2;c<cols;c++){
+        const even=(r+c)%2===0;
+        const bx=x+c*size*0.5-size, by=y+r*th;
+        if(!even) continue;
+        ctx.beginPath();
+        ctx.moveTo(bx,by+th); ctx.lineTo(bx+size*0.5,by); ctx.lineTo(bx+size,by+th);
+        ctx.closePath(); ctx.fill();
+      }
+    }
+  });
+}
+
+function pArrowTri(ctx,x,y,w,h,bg,fg) {
+  ctx.fillStyle=bg; ctx.fillRect(x,y,w,h);
+  const cols=ri(3,8), rows=Math.max(1,Math.round(cols*h/w));
+  const cw=w/cols, ch=h/rows;
+  ctx.fillStyle=fg;
+  for(let r=0;r<rows;r++)
+    for(let c=0;c<cols;c++){
+      if((r+c)%2!==0) continue;
+      const tx=x+c*cw, ty=y+r*ch;
+      ctx.beginPath();
+      ctx.moveTo(tx,ty); ctx.lineTo(tx+cw,ty+ch/2); ctx.lineTo(tx,ty+ch);
+      ctx.closePath(); ctx.fill();
+    }
+}
+
+function pPinwheel(ctx,x,y,w,h,bg,fg) {
+  // Large quarter-circle pinwheel per tile
+  const cols=ri(2,5), rows=Math.max(1,Math.round(cols*h/w));
+  const cw=w/cols, ch=h/rows;
+  for(let r=0;r<rows;r++)
+    for(let c=0;c<cols;c++){
+      const tx=x+c*cw, ty=y+r*ch;
+      ctx.fillStyle=bg; ctx.fillRect(tx,ty,cw,ch);
+      ctx.fillStyle=fg;
+      clip(ctx,tx,ty,cw,ch,()=>{
+        const rad=Math.min(cw,ch)*0.96;
+        const v=(r+c)%4;
+        // Two opposite quarter circles create a pinwheel when tiled
+        ctx.beginPath();
+        if(v===0){ ctx.moveTo(tx,ty); ctx.arc(tx,ty,rad,0,Math.PI/2); }
+        else if(v===1){ ctx.moveTo(tx+cw,ty); ctx.arc(tx+cw,ty,rad,Math.PI/2,Math.PI); }
+        else if(v===2){ ctx.moveTo(tx+cw,ty+ch); ctx.arc(tx+cw,ty+ch,rad,Math.PI,Math.PI*3/2); }
+        else{ ctx.moveTo(tx,ty+ch); ctx.arc(tx,ty+ch,rad,Math.PI*3/2,Math.PI*2); }
+        ctx.closePath(); ctx.fill();
+        // Opposite
+        const v2=(v+2)%4;
+        ctx.beginPath();
+        if(v2===0){ ctx.moveTo(tx,ty); ctx.arc(tx,ty,rad,0,Math.PI/2); }
+        else if(v2===1){ ctx.moveTo(tx+cw,ty); ctx.arc(tx+cw,ty,rad,Math.PI/2,Math.PI); }
+        else if(v2===2){ ctx.moveTo(tx+cw,ty+ch); ctx.arc(tx+cw,ty+ch,rad,Math.PI,Math.PI*3/2); }
+        else{ ctx.moveTo(tx,ty+ch); ctx.arc(tx,ty+ch,rad,Math.PI*3/2,Math.PI*2); }
+        ctx.closePath(); ctx.fill();
+      });
+    }
+}
+
+function pCross(ctx,x,y,w,h,bg,fg) {
+  ctx.fillStyle=bg; ctx.fillRect(x,y,w,h);
+  const cols=ri(3,8), rows=Math.max(1,Math.round(cols*h/w));
+  const cw=w/cols, ch=h/rows;
+  const arm=0.28;
+  ctx.fillStyle=fg;
+  for(let r=0;r<rows;r++)
+    for(let c=0;c<cols;c++){
+      const tx=x+c*cw, ty=y+r*ch;
+      // Horizontal bar
+      ctx.fillRect(tx, ty+ch*(0.5-arm/2), cw, ch*arm);
+      // Vertical bar
+      ctx.fillRect(tx+cw*(0.5-arm/2), ty, cw*arm, ch);
+    }
+}
+
+// ── Registry ──────────────────────────────────────────────────────────────────
+const PATTERNS = {
+  pHStripes, pVStripes, pDStripes, pCheckerboard,
+  pDots, pCircleGrid, pOvals, pTriangles,
+  pQCircles, pWindmill, pHalfCircles,
+  pArchComb, pScallop, pDiamonds,
+  p4Star, pStarburst, pHexagons, pFlower,
+  pWaves, pZigzag, pGridLines,
+  pIsoTriangles, pArrowTri, pPinwheel, pCross,
+};
+const PAT_LIST = Object.values(PATTERNS);
+
+function randPattern() { return PAT_LIST[ri(0, PAT_LIST.length-1)]; }
+
+function getSelectedPattern() {
+  const v = document.getElementById('patSelect').value;
+  return v === 'random' ? null : PATTERNS[v] || null;
+}
+
+// ── Draw modes ────────────────────────────────────────────────────────────────
+function tile(ctx, x, y, w, h) {
+  const patFn = getSelectedPattern() || randPattern();
+  const [bg, fg] = randPair();
+  patFn(ctx, x, y, w, h, bg, fg);
+}
+
+function generateGrid() {
+  const cols=8, rows=5, ts=150;
+  canvas.width=cols*ts; canvas.height=rows*ts;
+  for(let r=0;r<rows;r++)
+    for(let c=0;c<cols;c++)
+      tile(ctx, c*ts, r*ts, ts, ts);
+}
+
+function generateSingle() {
+  canvas.width=600; canvas.height=600;
+  tile(ctx, 0, 0, 600, 600);
+}
+
+function generatePoster() {
+  canvas.width=700; canvas.height=1000;
+  tile(ctx, 0, 0, 700, 1000);
+}
+
+function generate() {
+  newSeed(); srand(_seed);
+  const mode = document.getElementById('modeSelect').value;
+  if(mode==='grid') generateGrid();
+  else if(mode==='single') generateSingle();
+  else generatePoster();
+
+  const sel = document.getElementById('patSelect').value;
+  const patName = sel === 'random' ? 'Random' : sel.replace(/^p/,'').replace(/([A-Z])/g,' $1').trim();
+  document.getElementById('stats').textContent =
+    `${PAT_LIST.length} patterns · ${COLOR_PAIRS.length} color pairs · ${patName}`;
+}
+
+function download() {
+  const a = document.createElement('a');
+  a.download = `pattern-${Date.now()}.png`;
+  a.href = canvas.toDataURL('image/png');
+  a.click();
+}
+
+function saveSVG() {
+  // Replay generation with the same seed into an SVGCtx
+  srand(_seed);
+  const mode = document.getElementById('modeSelect').value;
+  const [W, H] = mode==='grid' ? [8*150, 5*150] : mode==='single' ? [600,600] : [700,1000];
+  const sc = new SVGCtx(W, H);
+
+  if (mode === 'grid') {
+    const ts = 150;
+    for (let r = 0; r < 5; r++)
+      for (let c = 0; c < 8; c++)
+        tile(sc, c*ts, r*ts, ts, ts);
+  } else {
+    tile(sc, 0, 0, W, H);
+  }
+
+  const blob = new Blob([sc.toSVG()], { type: 'image/svg+xml' });
+  const a = document.createElement('a');
+  a.download = `pattern-${Date.now()}.svg`;
+  a.href = URL.createObjectURL(blob);
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// Keyboard shortcut: Space or R to regenerate
+document.addEventListener('keydown', e => {
+  if(e.key===' ' || e.key==='r' || e.key==='R') { e.preventDefault(); generate(); }
+});
+
+generate();
+</script>
+</body>
+</html>
